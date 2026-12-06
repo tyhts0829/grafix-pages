@@ -237,15 +237,25 @@ function redraw() {
   if (viewer.draw()) paint(viewer.strokes());
 }
 
-function tally() {
-  const moved = SLIDERS.filter((slider) => Math.abs(slider.input.value - slider.value) > (slider.max - slider.min) * 1e-6);
-  reset.hidden = moved.length === 0;
-  const state = moved.map((slider) => slider.node + '=' + +(+slider.input.value).toFixed(4)).join('&');
-  history.replaceState(null, '', state ? '#' + state : location.pathname + location.search);
+function moved() {
+  return SLIDERS.filter((slider) => Math.abs(slider.input.value - slider.value) > (slider.max - slider.min) * 1e-6);
+}
+
+function link() {
+  const state = moved().map((slider) => slider.node + '=' + +(+slider.input.value).toFixed(4)).join('&');
+  return new URL(location.pathname + location.search + (state ? '#' + state : ''), location.href).href;
+}
+
+function settle() {
+  try {
+    history.replaceState(null, '', link());
+  } catch (limit) {
+    return;
+  }
 }
 
 function changed() {
-  tally();
+  reset.hidden = moved().length === 0;
   if (!pending) {
     pending = true;
     requestAnimationFrame(redraw);
@@ -266,7 +276,8 @@ for (const slider of SLIDERS) {
   input.value = given.has(String(slider.node)) ? given.get(String(slider.node)) : slider.value;
   input.setAttribute('aria-label', slider.name || 'Slider');
   input.addEventListener('input', () => { show(); changed(); });
-  input.addEventListener('dblclick', () => { input.value = slider.value; show(); changed(); });
+  input.addEventListener('change', settle);
+  input.addEventListener('dblclick', () => { input.value = slider.value; show(); changed(); settle(); });
   origin.style.left = 'calc(6.5px + (100% - 13px) * ' + share(slider.value) + ')';
   const name = document.createElement('span');
   name.textContent = slider.name;
@@ -280,14 +291,15 @@ for (const slider of SLIDERS) {
 reset.addEventListener('click', () => {
   for (const slider of SLIDERS) { slider.input.value = slider.value; slider.show(); }
   changed();
+  settle();
 });
 
 document.getElementById('share').addEventListener('click', async () => {
   if (navigator.share) {
-    navigator.share({ url: location.href }).catch(() => {});
+    navigator.share({ url: link() }).catch(() => {});
     return;
   }
-  await navigator.clipboard.writeText(location.href);
+  await navigator.clipboard.writeText(link());
   const arrow = mark.getAttribute('d');
   mark.setAttribute('d', 'M4.5 10.5 8.3 14.2 15.5 6');
   setTimeout(() => mark.setAttribute('d', arrow), 1200);
@@ -295,7 +307,7 @@ document.getElementById('share').addEventListener('click', async () => {
 
 addEventListener('resize', () => { fit(); redraw(); });
 fit();
-tally();
+reset.hidden = moved().length === 0;
 
 (async () => {
   const bytes = Uint8Array.from(atob(WASM), (letter) => letter.charCodeAt(0));
